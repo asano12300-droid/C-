@@ -1,0 +1,22 @@
+# ビルド成果物
+build/
+*.o
+dist/
+installer/
+# エディタ・OSの一時ファイル
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+
+# Ryu 実行時の一時ファイル・仮想環境
+*.out
+ryu_out
+venv/
+.ryu-venv/
+
+# ryucのテストファイル
+tests/
