@@ -13,6 +13,19 @@ inline std::string ryu_os_getcwd() {
     return ec ? std::string("") : p.string();
 }
 
+inline void ryu_os_chdir(const std::string& path) {
+    std::error_code ec;
+    std::filesystem::current_path(path, ec);
+}
+
+inline std::string ryu_os_name() {
+#if defined(_WIN32)
+    return "nt";
+#else
+    return "posix";
+#endif
+}
+
 inline std::string ryu_os_getenv(const std::string& key) {
     const char* v = std::getenv(key.c_str());
     return v ? std::string(v) : std::string("");
@@ -76,6 +89,8 @@ template <typename Sig, typename Kind>
 inline const std::unordered_map<std::string, Sig>& exports() {
     static const std::unordered_map<std::string, Sig> table = {
         {"getcwd",          {"ryu_rt::ryu_os_getcwd",          {},               Kind::String}},
+        {"chdir",           {"ryu_rt::ryu_os_chdir",           {Kind::String},   Kind::Void}},
+        {"name",            {"ryu_rt::ryu_os_name",            {},               Kind::String}},
         {"getenv",          {"ryu_rt::ryu_os_getenv",          {Kind::String},   Kind::String}},
         {"system",          {"ryu_rt::ryu_os_system",          {Kind::String},   Kind::Int}},
         {"path.exists",     {"ryu_rt::ryu_os_path_exists",     {Kind::String},   Kind::Int}},

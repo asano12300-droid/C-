@@ -1,7 +1,7 @@
 CXX ?= g++
 CXXFLAGS ?= -std=c++20 -O2 -Wall -Wextra -Iinclude -Iruntime -Iimport -Ibuild
 
-VERSION ?= 1.2.0
+VERSION ?= 1.2.1
 
 PREFIX ?= $(HOME)/.local
 BINDIR ?= $(PREFIX)/bin
@@ -14,7 +14,7 @@ CPPFLAGS_DEFS := \
 
 TARGET := build/ryuc
 SRCS := bin/ryuc.cpp src/codegen_cpp.cpp
-OBJS := $(SRCS:.cpp=.o)
+OBJS := $(patsubst %.cpp,build/obj/%.o,$(SRCS))
 
 HDRS := \
 	include/ast.hpp \
@@ -27,7 +27,8 @@ HDRS := \
 	import/modules/json/json.hpp \
 	import/modules/os/os.hpp \
 	import/modules/datetime/datetime.hpp \
-	import/modules/time/time.hpp
+	import/modules/time/time.hpp \
+	import/modules/sys/sys.hpp
 
 EMBED_H := build/embedded_assets.hpp
 EMBED_DEPS := \
@@ -37,11 +38,16 @@ EMBED_DEPS := \
 	import/modules/json/json.hpp \
 	import/modules/datetime/datetime.hpp \
 	import/modules/time/time.hpp \
+	import/modules/sys/sys.hpp \
 	runtime/ryu_runtime.hpp
 
-.PHONY: all clean install uninstall
+.PHONY: all rebuild clean clean-build install uninstall
 
-all: $(TARGET)
+all: rebuild
+
+rebuild:
+	$(MAKE) clean
+	$(MAKE) install
 
 $(EMBED_H): $(EMBED_DEPS)
 	python3 scripts/gen_embedded.py
@@ -50,12 +56,14 @@ $(TARGET): $(OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ -o $@
 
-%.o: %.cpp $(HDRS) $(EMBED_H) Makefile
+build/obj/%.o: %.cpp $(HDRS) $(EMBED_H) Makefile
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS_DEFS) -c $< -o $@
 
-clean:
+clean-build:
 	rm -rf build
+
+clean: clean-build uninstall
 
 install: $(TARGET)
 	@mkdir -p $(BINDIR) $(NANO_DIR)
@@ -65,7 +73,6 @@ install: $(TARGET)
 	elif [ -f editors/ryu.nanorc ]; then \
 		install -m 644 editors/ryu.nanorc $(NANO_DIR)/ryu.nanorc; \
 	fi
-	@rm -rf $(PREFIX)/opt/ryu-lang
-
+	
 uninstall:
 	rm -f $(BINDIR)/ryuc

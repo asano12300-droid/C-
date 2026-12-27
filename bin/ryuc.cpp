@@ -58,6 +58,7 @@ static void print_basic_modules() {
               << "  json\n"
               << "  os\n"
               << "  time\n"
+              << "  sys\n"
               << "\nUsage: ryuc -b <module_name> to see functions.\n";
 }
 
@@ -79,6 +80,8 @@ static bool print_module_functions(const std::string& mod) {
         std::cout << "os:\n"
                   << "  - getcwd() -> str\n"
                   << "  - getenv(key: str) -> str\n"
+                  << "  - chdir(path: str) -> void\n"
+                  << "  - name() -> str\n"
                   << "  - path\n"
                   << "      - exists(path: str) -> int\n"
                   << "      - expanduser(path: str) -> str\n"
@@ -89,6 +92,14 @@ static bool print_module_functions(const std::string& mod) {
     if (mod == "time") {
         std::cout << "time:\n"
                   << "  - sleep(seconds: int) ->  void\n";
+        return true;
+    }
+    if (mod == "sys") {
+        std::cout << "sys:\n"
+                  << "  - version() -> str\n"
+                  << "  - platform() -> str\n"
+                  << "  - exit(code: str or int) -> void\n"
+                  << "  - argv() -> list\n";
         return true;
     }
     std::cerr << "エラー: モジュール '" << mod << "' は見つかりません。\n";
@@ -110,6 +121,7 @@ static bool print_full_module_functions(const std::string& mod) {
     if (mod == "os") {
         std::cout << "os (full):\n"
                   << "  - getcwd() -> str\n"
+                  << "  - name() -> str\n"
                   << "  - path\n"
                   << "      - exists(path: str) -> int\n"
                   << "      - expanduser(path: str) -> str\n";
@@ -118,6 +130,14 @@ static bool print_full_module_functions(const std::string& mod) {
     if (mod == "time") {
         std::cout << "time (full):\n"
                   << "  - sleep(seconds: int) -> void\n";
+        return true;
+    }
+    if (mod == "sys") {
+        std::cout << "sys (full):\n"
+                  << "  - argv() -> list\n"
+                  << "  - platform() -> str\n"
+                  << "  - version() -> str\n"
+                  << "  - exit(code: str or int) -> void\n";
         return true;
     }
     std::cerr << "エラー: モジュール '" << mod << "' は見つかりません。\n";
@@ -133,8 +153,15 @@ static void print_full_basic_modules() {
 }
 
 static void print_planned_to_be_modules() {
-    std::cout << "Planned to be modules\n"
-              << "  None\n";
+    std::cout << "Planned to be modules:\n"
+              << "  typing\n"
+              << "    - Any \n"
+              << "  pathlib\n"
+              << "    - Path(path: str) -> str\n"
+              << "  sys\n"
+              << "    - executable -> path\n"
+              << "  random\n"
+              << "    - randict(num1: int, num2: int) -> int\n";
 }
 
 static void print_usage() {
@@ -143,11 +170,11 @@ static void print_usage() {
               << "  ryuc -o <out> <file.ryu>\n"
               << "  ryuc --emit-cpp <file.ryu>\n"
               << "  ryuc --dump-ast <file.ryu>\n"
-              << "  ryuc -b, --basic               -> Standard modules list\n"
-              << "  ryuc -b, --basic <module_name> -> Usable modules / module functions\n"
-              << "  ryuc -b -f, --basic --full     -> Fully usable modules list\n"
+              << "  ryuc -b, --basic                         -> Standard modules list\n"
+              << "  ryuc -b, --basic <module_name>           -> Functions in <module_name>\n"
+              << "  ryuc -b -f, --basic --full               -> Fully usable modules list\n"
               << "  ryuc -b -f, --basic --full <module_name> -> Fully usable functions in <module_name>\n"
-              << "  ryuc - b -p, --basic --plan -> Planned Standard modules list\n"
+              << "  ryuc -b -p, --basic --plan               -> Planned Standard modules list\n"
               << "  ryuc -v, --version\n"
               << "  ryuc -h, --help\n"
               << "  ryuc pkg install <source>\n"
@@ -256,8 +283,12 @@ int main(int argc, char** argv) {
         const fs::path out_bin = output_path.empty() ? default_bin : fs::path(output_path);
 
         // 単一バイナリ化済みのため外部ディレクトリへの -I は渡さない
+        std::string script_name = fs::path(input_path).filename().string();
+
         std::ostringstream cmd;
         cmd << "g++ -std=c++20 -O2 -Wno-free-nonheap-object "
+            << "-DRYU_VERSION=\\\"" << RYU_VERSION << "\\\" "
+            << "-DRYU_SCRIPT_NAME=\\\"" << script_name << "\\\" "
             << shell_quote(temp_cpp.string()) << " "
             << "-o " << shell_quote(out_bin.string());
 

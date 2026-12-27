@@ -44,6 +44,7 @@ std::string CppCodeGen::generate(const Program& main_prog,
          << ryu_embedded::json_hpp_src() << "\n"
          << ryu_embedded::datetime_hpp_src() << "\n"
          << ryu_embedded::time_hpp_src() << "\n"
+         << ryu_embedded::sys_hpp_src() << "\n"
          << ryu_embedded::import_hpp_src() << "\n"
          << ryu_embedded::runtime_hpp_src() << "\n";
 
@@ -136,7 +137,8 @@ std::string CppCodeGen::generate(const Program& main_prog,
 
     declared_scopes().clear();
     declared_scopes().push_back({});
-    out_ << "int main() {\n";
+    out_ << "int main(int argc, char** argv) {\n";
+    out_ << "    ryu_rt::ryu_sys_init_argv(argc, argv);\n";
     if (modules) {
         for (const auto& mod : *modules) {
             out_ << "    ryu_init_" << mod.module_name << "();\n";

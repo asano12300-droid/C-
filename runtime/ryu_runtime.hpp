@@ -184,6 +184,15 @@ inline const std::string& ryu_list_at(const RyuList& list, long long index) {
     return list[static_cast<size_t>(index)];
 }
 
+inline long long ryu_len(const std::string& s) {
+    return static_cast<long long>(s.size());
+}
+
+template <typename T>
+inline long long ryu_len(const std::vector<T>& v) {
+    return static_cast<long long>(v.size());
+}
+
 inline std::string ryu_input(const std::string& prompt = "") {
     if (!prompt.empty()) {
         std::cout << prompt << std::flush;
