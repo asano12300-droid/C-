@@ -55,41 +55,81 @@ static std::string read_file(const fs::path& path) {
 static void print_basic_modules() {
     std::cout << "Standard Modules:\n"
               << "  datetime\n"
-              << "    - now() -> str\n"
-              << "    - date() -> str\n"
-              << "    - time() -> str\n"
               << "  json\n"
-              << "    - load(f) -> int/str\n"
-              << "    - dump(data, f, ensure_ascii=false, indent=4) -> void\n"
               << "  os\n"
-              << "    - getcwd() -> str\n"
-              << "    - getenv(key: str) -> str\n"
-              << "    - path\n"
-              << "        - exists(path: str) -> int\n"
-              << "        - expanduser(path: str) -> str\n"
-              << "        - isfile(path: str) -> int\n"
-              << "        - isdir(path: str) -> int\n"
-              << "        - splittext(path: str) -> str\n"
-              << "        - abspath(path: str) -> str\n"
-              << "    - system(cmd: str) -> int\n"
               << "  time\n"
-              << "    - sleep(seconds: int) -> void\n";
+              << "\nUsage: ryuc -b <module_name> to see functions.\n";
 }
 
+static bool print_module_functions(const std::string& mod) {
+    if (mod == "datetime") {
+        std::cout << "datetime:\n"
+                  << "  - now() -> str\n"
+                  << "  - date() -> str\n"
+                  << "  - time() -> str\n";
+        return true;
+    }
+    if (mod == "json") {
+        std::cout << "json:\n"
+                  << "  - load(f) -> int/str\n"
+                  << "  - dump(data, f, ensure_ascii=false, indent=4) -> void\n";
+        return true;
+    }
+    if (mod == "os") {
+        std::cout << "os:\n"
+                  << "  - getcwd() -> str\n"
+                  << "  - getenv(key: str) -> str\n"
+                  << "  - path\n"
+                  << "      - exists(path: str) -> int\n"
+                  << "      - expanduser(path: str) -> str\n"
+                  << "      - abspath(path: str) -> str\n"
+                  << "  - system(cmd: str) -> int\n";
+        return true;
+    }
+    if (mod == "time") {
+        std::cout << "time:\n"
+                  << "  - sleep(seconds: int) ->  void\n";
+        return true;
+    }
+    std::cerr << "エラー: モジュール '" << mod << "' は見つかりません。\n";
+    return false;
+}
+
+static bool print_full_module_functions(const std::string& mod) {
+    if (mod == "datetime") {
+        std::cout << "datetime (full):\n"
+                  << "  - now() -> str\n";
+        return true;
+    }
+    if (mod == "json") {
+        std::cout << "json (full):\n"
+                  << "  - load(f) -> str/str\n"
+                  << "  - dump(data, f, ensure_ascii=falsem indent=4) -> void\n";
+        return true;
+    }
+    if (mod == "os") {
+        std::cout << "os (full):\n"
+                  << "  - getcwd() -> str\n"
+                  << "  - path\n"
+                  << "      - exists(path: str) -> int\n"
+                  << "      - expanduser(path: str) -> str\n";
+       return true;
+    }
+    if (mod == "time") {
+        std::cout << "time (full):\n"
+                  << "  - sleep(seconds: int) -> void\n";
+        return true;
+    }
+    std::cerr << "エラー: モジュール '" << mod << "' は見つかりません。\n";
+    return false;
+}
 static void print_full_basic_modules() {
     std::cout << "Full Basic Modules:\n"
               << "  datetime\n"
-              << "    - now() -> str\n"
               << "  json\n"
-              << "    - load(f) -> str/str\n"
-              << "    - dump(data, f, ensure_ascii=false, indent=4) -> void\n"
               << "  os\n"
-              << "    - getcwd() -> str\n"
-              << "    - path\n"
-              << "       - exists(path: str) -> int\n"
-              << "       - expanduser(path: str) -> str\n"
               << "  time\n"
-              << "    - sleep(seconds: int) -> void\n";
+              << "\nUsage: ryuc -b -f <module_name> to see full functions.\n";
 }
 
 static void print_planned_to_be_modules() {
@@ -103,11 +143,11 @@ static void print_usage() {
               << "  ryuc -o <out> <file.ryu>\n"
               << "  ryuc --emit-cpp <file.ryu>\n"
               << "  ryuc --dump-ast <file.ryu>\n"
-              << "  ryuc -b, --basic\n"
-              << "       < --- options menu --- >\n"
-              << "         None ( ) -> Usable modules\n"
-              << "         full (F) -> Full usable modules\n"
-              << "         add (A)  -> Planned to be add modules\n"
+              << "  ryuc -b, --basic               -> Standard modules list\n"
+              << "  ryuc -b, --basic <module_name> -> Usable modules / module functions\n"
+              << "  ryuc -b -f, --basic --full     -> Fully usable modules list\n"
+              << "  ryuc -b -f, --basic --full <module_name> -> Fully usable functions in <module_name>\n"
+              << "  ryuc - b -p, --basic --plan -> Planned Standard modules list\n"
               << "  ryuc -v, --version\n"
               << "  ryuc -h, --help\n"
               << "  ryuc pkg install <source>\n"
@@ -130,18 +170,24 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (arg1 == "--basic" || arg1 == "-b") {
-        print_basic_modules();
-        return 0;
+        if (argc == 2) {
+            print_basic_modules();
+            return 0;
+        }
+        std::string arg2  = argv[2];
+        if (arg2 == "--full" || arg2 == "-f") {
+            if (argc >= 4) {
+                return print_full_module_functions(argv[3]) ? 0 : 1;
+            }
+            print_full_basic_modules();
+            return 0;
+        }
+        if (arg2 == "--plan" || arg2 == "-p") {
+            print_planned_to_be_modules();
+            return 0;
+        }
+        return print_module_functions(arg2) ? 0 : 1;
     }
-    if (arg1 == "--fullbasic" || arg1 == "-Fb") {
-        print_full_basic_modules();
-        return 0;
-    }
-    if (arg1 == "--addbasic" || arg1 == "-Ab") {
-        print_planned_to_be_modules();
-        return 0;
-    }
-
     if (arg1 == "pkg") {
         return ryu::pkg::run_pkg_cli(argc - 2, argv + 2, "");
     }

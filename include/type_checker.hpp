@@ -84,8 +84,23 @@ public:
             if (a) a->accept(*this);
         }
 
+        // 1) メソッド呼び出し (例: datetime.now().strftime("%Y-%m-%d"))
+        if (n.receiver) {
+            n.receiver->accept(*this);
+            TypeKind recv_type = last_type_;
+            if (recv_type == TypeKind::String && n.callee == "strftime") {
+                if (n.args.size() != 1) {
+                    throw std::runtime_error("type error: strftime() expects 1 argument");
+                }
+                last_type_ = TypeKind::String;
+                return;
+            }
+            last_type_ = TypeKind::Unknown;
+            return;
+        }
+
         if (!n.module_name.empty()) {
-            // 1) そのまま検索 (例: module="os", callee="getcwd")
+            // 2) そのままモジュール検索 (例: module="os", callee="getcwd")
             if (const auto* exp = ryu::import_sys::get_module_exports(n.module_name)) {
                 auto it = exp->find(n.callee);
                 if (it == exp->end()) {
@@ -95,7 +110,7 @@ public:
                 last_type_ = it->second.ret;
                 return;
             }
-            // 2) ドット付きモジュールを分割して検索 (例: module="os.path", callee="expanduser" -> "os", "path.expanduser")
+            // 3) ドット付きモジュールを分割して検索 (例: module="os.path", callee="expanduser")
             auto dot = n.module_name.find('.');
             if (dot != std::string::npos) {
                 std::string root_mod = n.module_name.substr(0, dot);
@@ -110,6 +125,19 @@ public:
                     return;
                 }
             }
+            // 4) 組み込みモジュールなのに exports が見つからない場合
+            if (ryu::import_sys::is_builtin_module(n.module_name)) {
+                throw std::runtime_error(
+                    "type error: builtin module '" + n.module_name + "' exports not found");
+            }
+            // 5) 変数に対するメソッド呼び出し (例: now = datetime.now(); now.strftime("%Y-%m-%d"))
+            if (lookup_var(n.module_name) == TypeKind::String && n.callee == "strftime") {
+                if (n.args.size() != 1) {
+                    throw std::runtime_error("type error: strftime() expects 1 argument");
+                }
+                last_type_ = TypeKind::String;
+                return;
+            }
             auto mit = user_modules_.find(n.module_name);
             if (mit == user_modules_.end() || !mit->second.functions.count(n.callee)) {
                 throw std::runtime_error(
@@ -123,6 +151,7 @@ public:
         if (n.callee == "str")   { last_type_ = TypeKind::String; return; }
         if (n.callee == "list")  { last_type_ = TypeKind::List; return; }
         if (n.callee == "input") { last_type_ = TypeKind::String; return; }
+        if (n.callee == "len")   { last_type_ = TypeKind::Int; return; }
 
         auto fit = functions_.find(n.callee);
         last_type_ = (fit != functions_.end()) ? fit->second : TypeKind::Unknown;
@@ -195,11 +224,14 @@ public:
         if (n.encoding) n.encoding->accept(*this);
         if (scopes_.empty()) scopes_.push_back({});
         scopes_.back()[n.var_name] = TypeKind::Unknown;
+
+        scopes_.push_back({});
         if (n.body) {
             for (const auto& s : n.body->statements) {
                 if (s) s->accept(*this);
             }
         }
+        scopes_.pop_back();
     }
 
     void visit(const ImportStmt& n) override {

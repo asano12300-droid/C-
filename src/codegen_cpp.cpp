@@ -222,6 +222,41 @@ void CppCodeGen::visit(const BinaryExpr& node) {
 }
 
 void CppCodeGen::visit(const CallExpr& node) {
+    // 1) datetime.now().strftime(fmt) -> ryu_rt::ryu_datetime_strftime(dateime.now(), fmt)
+    if (node.receiver) {
+        if (node.callee == "strftime") {
+            out_ << "ryu_rt::ryu_datetime_strftime(";
+            node.receiver->accept(*this);
+            for (const auto& a : node.args) {
+                out_ << ", ";
+                if (a) a->accept(*this);
+            }
+            out_ << ")";
+            return;
+        }
+        node.receiver->accept(*this);
+        out_ << "." << node.callee << "(";
+        for (size_t i = 0; i < node.args.size(); ++i) {
+            if (i > 0) out_ << ", ";
+            if (node.args[i]) node.args[i]->accept(*this);
+        }
+        out_ << ")";
+        return;
+    }
+
+    // 2) now = dateime.now(); now.strftime(fmt) -> ryu_rt::ryu_datetime_strftime(now, fmt)
+    if (!node.module_name.empty() && node.callee == "strftime" &&
+        !ryu::import_sys::is_builtin_module(node.module_name) &&
+        is_declared(node.module_name)) {
+        out_ << "ryu_rt::ryu_datetime_strftime(" << node.module_name;
+        for (const auto& a : node.args) {
+            out_ << ", ";
+            if (a) a->accept(*this);
+        }
+        out_ << ")";
+        return;
+    }
+
     out_ << resolve_callee_cpp(node) << "(";
     for (size_t i = 0; i < node.args.size(); ++i) {
         if (i > 0) out_ << ", ";

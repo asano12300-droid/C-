@@ -268,7 +268,7 @@ private:
     static TokenKind keyword_or_ident(const std::string& s) {
         if (s == "with")   return TokenKind::KwWith;
         if (s == "as")     return TokenKind::KwAs;
-        if (s == "fn")     return TokenKind::KwFn;
+        if (s == "def")    return TokenKind::KwFn;
         if (s == "if")     return TokenKind::KwIf;
         if (s == "else")   return TokenKind::KwElse;
         if (s == "return") return TokenKind::KwReturn;
@@ -777,10 +777,18 @@ private:
                 consume(TokenKind::RParen, "expected ')' after arguments");
                 if (auto* member = dynamic_cast<MemberExpr*>(expr.get())) {
                     std::string mod_name;
-                    if (!flatten_dotted_name(member->object.get(), mod_name)) {
-                        throw std::runtime_error("parse error: module call target must be an identifier chain");
+                    if (flatten_dotted_name(member->object.get(), mod_name)) {
+                        // 従来のモジュール関数呼び出し (例: os.path.exists(...), datetime.now())
+                        expr = std::make_unique<CallExpr>(member->member, std::move(args), std::move(mod_name));
+                    } else {
+                        // メソッド呼び出し (例: datetime.now().strftime("%Y-%m-%d"))
+                        expr = std::make_unique<CallExpr>(
+                            member->member,
+                            std::move(args),
+                            "",
+                            std::move(member->object)
+                        );
                     }
-                    expr = std::make_unique<CallExpr>(member->member, std::move(args), std::move(mod_name));
                 } else {
                     auto* var = dynamic_cast<VarExpr*>(expr.get());
                     if (!var) {
@@ -868,7 +876,18 @@ public:
     }
 
     void visit(const CallExpr& n) override {
-        indent(); os_ << "Call " << (n.module_name.empty() ? "" : (n.module_name + ".")) << n.callee << "\n";
+        indent();
+        if (n.receiver) {
+            os_ << "MethodCall ." << n.callee << "\n";
+            ++depth_;
+            n.receiver->accept(*this);
+            for (const auto& a : n.args) {
+                if (a) a->accept(*this);
+            }
+            --depth_;
+            return;
+        }
+        os_ << "Call " << (n.module_name.empty() ? "" : (n.module_name + ".")) << n.callee << "\n";
         ++depth_;
         for (const auto& a : n.args) {
             if (a) a->accept(*this);

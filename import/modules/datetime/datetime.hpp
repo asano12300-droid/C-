@@ -28,21 +28,22 @@ inline bool parse_datetime_string(const std::string& s, std::tm& out_tm) {
         iss >> std::get_time(&out_tm, "%Y-%m-%d %H:%M:%S");
         if (!iss.fail()) return true;
     }
-    // "YYYY-MM=DD"
+    // "YYYY-MM-DD"
     out_tm = {};
     {
         std::istringstream iss(s);
-        iss > std::get_time(&out_tm, "%Y-%m-%d");
+        iss >> std::get_time(&out_tm, "%Y-%m-%d");
         if (!iss.fail()) return true;
     }
     // "HH:MM:SS"
-    out_tm = current_local_tm()
+    out_tm = current_local_tm();
     {
         std::istringstream iss(s);
-        iss > std::get_time(&out_tm, "%H:%M:%S");
+        iss >> std::get_time(&out_tm, "%H:%M:%S");
         if (!iss.fail()) return true;
     }
     return false;
+}
 } // namespace detail
 
 inline std::string ryu_datetime_now() {
@@ -69,21 +70,22 @@ inline std::string ryu_datetime_time() {
 // 1引数: 現在時刻を指定フォーマットで文字列化
 inline std::string ryu_datetime_strftime(const std::string& fmt) {
     std::tm tm_buf = detail::current_local_tm();
-    std::osstringstream oss;
-    oss << std::put_time(&tm_buf. fmt.c_str());
+    std::ostringstream oss;
+    oss << std::put_time(&tm_buf, fmt.c_str());
     return oss.str();
 }
 
 // 2引数: datetime文字列を指定フォーマットで文字列化
-inline std::string ryu_datetime_strfttime(const std::string& dt_str, const std:: string& fmt) {
+inline std::string ryu_datetime_strftime(const std::string& dt_str, const std::string& fmt) {
     std::tm tm_buf{};
     if (!detail::parse_datetime_string(dt_str, tm_buf)) {
         return dt_str;
     }
-    std::osstringstream oss;
+    std::ostringstream oss;
     oss << std::put_time(&tm_buf, fmt.c_str());
     return oss.str();
 }
+
 } // namespace ryu_rt
 
 namespace ryu::import_sys::modules::datetime {
@@ -91,9 +93,9 @@ namespace ryu::import_sys::modules::datetime {
 template <typename Sig, typename Kind>
 inline const std::unordered_map<std::string, Sig>& exports() {
     static const std::unordered_map<std::string, Sig> table = {
-        {"now",  {"ryu_rt::ryu_datetime_now",  {}, Kind::String}},
-        {"date", {"ryu_rt::ryu_datetime_date", {}, Kind::String}},
-        {"time", {"ryu_rt::ryu_datetime_time", {}, Kind::String}},
+        {"now",      {"ryu_rt::ryu_datetime_now",      {},             Kind::String}},
+        {"date",     {"ryu_rt::ryu_datetime_date",     {},             Kind::String}},
+        {"time",     {"ryu_rt::ryu_datetime_time",     {},             Kind::String}},
         {"strftime", {"ryu_rt::ryu_datetime_strftime", {Kind::String}, Kind::String}},
     };
     return table;

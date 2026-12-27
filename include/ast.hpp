@@ -155,8 +155,11 @@ struct CallExpr final : Expr {
     std::string callee;
     std::vector<ExprPtr> args;
     std::string module_name;
-    CallExpr(std::string c, std::vector<ExprPtr> a, std::string m = "")
-        : callee(std::move(c)), args(std::move(a)), module_name(std::move(m)) {}
+    ExprPtr receiver;
+
+    CallExpr(std::string c, std::vector<ExprPtr> a, std::string m = "", ExprPtr r = nullptr)
+        : callee(std::move(c)), args(std::move(a)), module_name(std::move(m)), receiver(std::move(r)) {}
+        
     void accept(ExprVisitor& v) const override { v.visit(*this); }
 };
 
