@@ -62,6 +62,7 @@ for sym, path in assets:
     if not path.exists():
         raise FileNotFoundError(f"missing asset: {path}")
     text = path.read_text(encoding="utf-8")
+    text = re.sub(r'^\s*#pragma\s+once\s*\n?', "", text, flags=re.MULTILINE)
     if sym in ("import_hpp", "runtime_hpp"):
         # ryu_temp.cpp では各モジュールが既に直前に埋め込まれているため、相対 #include を除去する
         text = re.sub(
@@ -135,6 +136,7 @@ get_module_exports(const std::string& module_name) {{
         {{"now",  {{"ryu_rt::ryu_datetime_now",  {{}}, TypeKind::String}}}},
         {{"date", {{"ryu_rt::ryu_datetime_date", {{}}, TypeKind::String}}}},
         {{"time", {{"ryu_rt::ryu_datetime_time", {{}}, TypeKind::String}}}},
+        {{"strfttime", {{"ryu_rt::ryu_datetime_strftime", {{TypeKind::String}}, TypeKind::String}}}},
     }};
     static const std::unordered_map<std::string, BuiltinFuncSig> time_table = {{
         {{"sleep", {{"ryu_rt::ryu_time_sleep", {{TypeKind::Int}}, TypeKind::Void}}}},
