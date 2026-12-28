@@ -6,21 +6,49 @@
 #include <string>
 #include <vector>
 
-#ifdef _WIN32
-#include <windows.h>
-#endif
-
 #include "ast.hpp"
 #include "codegen_cpp.hpp"
 #include "ryu_frontend.hpp"
 #include "type_checker.hpp"
 #include "pkg_manager.hpp"
 
+#if defined(_WIN32)
+#include <windows.h>
+#elif defined(__APPLE__)
+#include <mach-o/dyld.h>
+#else
+#include <limits.h>
+#include <unistd.h>
+#endif
+
 namespace fs = std::filesystem;
 
 #ifndef RYU_VERSION
 #define RYU_VERSION "0.2.9"
 #endif
+
+static std::string get_self_executable_path() {
+#if defined(_WIN32)
+    char buf[MAX_PATH];
+    DWORD len = GetModuleFileNameA(nullptr, buf, MAX_PATH);
+    return (len > 0) ? std::string(buf, len) : std::string("");
+#elif defined(__APPLE__)
+    char buf[4096];
+    uint32_t size = sizeof(buf);
+    if (_NSGetExecutablePath(buf, &size) == 0) {
+        return std::string(buf);
+    }
+    return "";
+#else
+    char buf[PATH_MAX];
+    ssize_t len = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+    if (len != -1) {
+        buf[len] = '\0';
+        return std::string(buf);
+    }
+    return "";
+#endif
+}
 
 // シェル引数のクォート処理（cmd.exe / sh 両対応）
 static std::string shell_quote(const std::string& s) {
@@ -57,8 +85,13 @@ static void print_basic_modules() {
               << "  datetime\n"
               << "  json\n"
               << "  os\n"
-              << "  time\n"
+              << "  pathlib\n"
+              << "  random\n"
+              << "  re\n"
               << "  sys\n"
+              << "  time\n"
+              << "  typing\n"
+              << "  zoneinfo\n"
               << "\nUsage: ryuc -b <module_name> to see functions.\n";
 }
 
@@ -67,7 +100,10 @@ static bool print_module_functions(const std::string& mod) {
         std::cout << "datetime:\n"
                   << "  - now() -> str\n"
                   << "  - date() -> str\n"
-                  << "  - time() -> str\n";
+                  << "  - time() -> str\n"
+                  << "  - UTC\n"
+                  << "  - timedelta()\n"
+                  << "  - timezone()\n";
         return true;
     }
     if (mod == "json") {
@@ -89,17 +125,47 @@ static bool print_module_functions(const std::string& mod) {
                   << "  - system(cmd: str) -> int\n";
         return true;
     }
+    if (mod == "pathlib") {
+        std::cout << "pathlib:\n"
+                  << "  - Path\n";
+        return true;
+    }
+    if (mod == "random") {
+        std::cout << "random:\n"
+                  << "  - randict(num1: int, num2: int) -> int\n";
+        return true;
+    }
+    if (mod == "re") {
+        std::cout << "re\n"
+                  << "  - search(pattern, s) -> Match || None\n"
+                  << "  - match(pattern, s) -> Match || None\n"
+                  << "  - findall(pattern, s) -> list\n"
+                  << "  - sub(pattern, repl, s) -> str\n"
+                  << "  - split(pattern, s) -> list\n";
+        return true;
+    }
+    if (mod == "sys") {
+        std::cout << "sys:\n"
+                  << "  - executable() -> str\n"
+                  << "  - version() -> str\n"
+                  << "  - platform() -> str\n"
+                  << "  - exit(code: str or int) -> void\n"
+                  << "  - argv() -> list\n";
+        return true;
+    }    
     if (mod == "time") {
         std::cout << "time:\n"
                   << "  - sleep(seconds: int) ->  void\n";
         return true;
     }
-    if (mod == "sys") {
-        std::cout << "sys:\n"
-                  << "  - version() -> str\n"
-                  << "  - platform() -> str\n"
-                  << "  - exit(code: str or int) -> void\n"
-                  << "  - argv() -> list\n";
+    if (mod == "typing") {
+        std::cout << "typing\n"
+                  << "  - Any -> Any\n";
+        return true;
+    }
+    if (mod == "zoneinfo") {
+        std::cout << "zoneinfo\n"
+                  << "  - ZoneInfo() -> \n";
         return true;
     }
     std::cerr << "エラー: モジュール '" << mod << "' は見つかりません。\n";
@@ -109,7 +175,11 @@ static bool print_module_functions(const std::string& mod) {
 static bool print_full_module_functions(const std::string& mod) {
     if (mod == "datetime") {
         std::cout << "datetime (full):\n"
-                  << "  - now() -> str\n";
+                  << "  - now() -> str\n"
+                  << "  - UTC() -> str\n"
+                  << "  - strftime('%Y/%m/%d') -> str\n"
+                  << "  - timedelta() -> str\n"
+                  << "  - timezone(td, 'JST') -> str\n";
         return true;
     }
     if (mod == "json") {
@@ -121,23 +191,58 @@ static bool print_full_module_functions(const std::string& mod) {
     if (mod == "os") {
         std::cout << "os (full):\n"
                   << "  - getcwd() -> str\n"
+                  << "  - getenv(key: str) -> str\n"
+                  << "  - chdir(path: str) -> void\n"
                   << "  - name() -> str\n"
                   << "  - path\n"
                   << "      - exists(path: str) -> int\n"
-                  << "      - expanduser(path: str) -> str\n";
+                  << "      - expanduser(path: str) -> str\n"
+                  << "      - abspath(path: str) -> str\n"
+                  << "  - system(cmd: str) -> int\n";
        return true;
     }
-    if (mod == "time") {
-        std::cout << "time (full):\n"
-                  << "  - sleep(seconds: int) -> void\n";
+    if (mod == "pathlib") {
+        std::cout << "pathlib (full):\n"
+                  << "  - Path()\n";
+        return true;
+    }
+    if (mod == "random") {
+        std::cout << "random (full):\n"
+                  << "  - randict(num1: int, num2: int) -> int\n";
+        return true;
+    }
+    if (mod == "re") {
+        std::cout << "re (full):\n"
+                  << "  - search(pattern, s) -> Match || None\n"
+                  << "  - match(pattern, s) -> Match || None\n"
+                  << "  - findall(pattern, s) -> list\n"
+                  << "  - sub(pattern, repl, s) -> str\n"
+                  << "  - split(pattern, s) -> list\n";
         return true;
     }
     if (mod == "sys") {
         std::cout << "sys (full):\n"
                   << "  - argv() -> list\n"
+                  << "  - executable() -> str\n"
                   << "  - platform() -> str\n"
                   << "  - version() -> str\n"
                   << "  - exit(code: str or int) -> void\n";
+        return true;
+    }
+    
+    if (mod == "time") {
+        std::cout << "time (full):\n"
+                  << "  - sleep(seconds: int) -> void\n";
+        return true;
+    }
+    if (mod == "typing") {
+        std::cout << "typing (full):\n"
+                  << "  - Any -> Any\n";
+        return true;
+    }
+    if (mod == "zoneinfo") {
+        std::cout << "zoneinfo (full):\n"
+                  << "  - ZoneInfo \n";
         return true;
     }
     std::cerr << "エラー: モジュール '" << mod << "' は見つかりません。\n";
@@ -148,20 +253,19 @@ static void print_full_basic_modules() {
               << "  datetime\n"
               << "  json\n"
               << "  os\n"
+              << "  pathlib\n"
+              << "  random\n"
+              << "  re\n"
+              << "  sys\n"
               << "  time\n"
+              << "  typing\n"
+              << "  zoneinfo\n"
               << "\nUsage: ryuc -b -f <module_name> to see full functions.\n";
 }
 
 static void print_planned_to_be_modules() {
     std::cout << "Planned to be modules:\n"
-              << "  typing\n"
-              << "    - Any \n"
-              << "  pathlib\n"
-              << "    - Path(path: str) -> str\n"
-              << "  sys\n"
-              << "    - executable -> path\n"
-              << "  random\n"
-              << "    - randict(num1: int, num2: int) -> int\n";
+              << "  None\n";
 }
 
 static void print_usage() {
@@ -284,11 +388,12 @@ int main(int argc, char** argv) {
 
         // 単一バイナリ化済みのため外部ディレクトリへの -I は渡さない
         std::string script_name = fs::path(input_path).filename().string();
-
+        std::string ryuc_path = get_self_executable_path();
         std::ostringstream cmd;
         cmd << "g++ -std=c++20 -O2 -Wno-free-nonheap-object "
             << "-DRYU_VERSION=\\\"" << RYU_VERSION << "\\\" "
             << "-DRYU_SCRIPT_NAME=\\\"" << script_name << "\\\" "
+            << "-DRYU_EXECUTABLE_PATH=\\\"" << ryuc_path << "\\\" "
             << shell_quote(temp_cpp.string()) << " "
             << "-o " << shell_quote(out_bin.string());
 

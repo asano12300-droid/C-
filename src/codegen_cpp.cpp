@@ -45,6 +45,11 @@ std::string CppCodeGen::generate(const Program& main_prog,
          << ryu_embedded::datetime_hpp_src() << "\n"
          << ryu_embedded::time_hpp_src() << "\n"
          << ryu_embedded::sys_hpp_src() << "\n"
+         << ryu_embedded::random_hpp_src() << "\n"
+         << ryu_embedded::pathlib_hpp_src() << "\n"
+         << ryu_embedded::typing_hpp_src() << "\n"
+         << ryu_embedded::zoneinfo_hpp_src() << "\n"
+         << ryu_embedded::re_hpp_src() << "\n"
          << ryu_embedded::import_hpp_src() << "\n"
          << ryu_embedded::runtime_hpp_src() << "\n";
 
