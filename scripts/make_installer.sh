@@ -134,7 +134,11 @@ cat <<EOF > installer/packages/com.ryulang.editors/meta/package.xml
 EOF
 
 # --- ③ VS Code 拡張機能（子・選択制） ---
-cat <<EOF > installer/packages/com.ryulang.editors.vscode/meta/package.xml
+if [ -d "editors/vscode" ]; then
+    mkdir -p \
+        installer/packages/com.ryulang.editors.vscode/meta \
+        installer/packages/com.ryulang.editors.vscode/data/editors
+    cat <<EOF > installer/packages/com.ryulang.editors.vscode/meta/package.xml
 <?xml version="1.0" encoding="UTF-8"?>
 <Package>
     <DisplayName>VS Code 拡張機能</DisplayName>
@@ -146,7 +150,7 @@ cat <<EOF > installer/packages/com.ryulang.editors.vscode/meta/package.xml
 </Package>
 EOF
 
-cat <<'EOF' > installer/packages/com.ryulang.editors.vscode/meta/installscript.qs
+    cat <<'EOF' > installer/packages/com.ryulang.editors.vscode/meta/installscript.qs
 function Component() {}
 
 Component.prototype.createOperations = function() {
@@ -161,6 +165,7 @@ Component.prototype.createOperations = function() {
     }
 }
 EOF
+fi
 
 if [ -d "editors/vscode" ]; then
     mkdir -p installer/packages/com.ryulang.editors.vscode/data/editors

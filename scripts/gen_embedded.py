@@ -19,33 +19,49 @@ def collect_modules(modules_dir: Path = MODULES_DIR) -> list[tuple[str, Path]]:
     return modules
 
 
-def to_c_bytes(data: bytes) -> str:
-    return ", ".join(str(b) for b in data)
+def to_c_bytes(data: bytes, per_line: int = 24) -> str:
+    """バイト配列を per_line ごとに改行した C++ 初期化子文字列に変換する。"""
+    items = [str(b) for b in data]
+    lines = [
+        "    " + ", ".join(items[i : i + per_line])
+        for i in range(0, len(items), per_line)
+    ]
+    return "\n" + ",\n".join(lines) + "\n"
 
 
 def has_exports_fn(mod_name: str, hpp_path: Path) -> bool:
     """ヘッダ内に import_sys::modules::<mod_name> かつ exports( が定義されているか簡易判定する。"""
     text = hpp_path.read_text(encoding="utf-8", errors="ignore")
     return (
-        re.search(rf"namespace\s+(?:ryu::)?import_sys::modules::{re.escape(mod_name)}\b", text) is not None
+        re.search(
+            rf"namespace\s+(?:ryu::)?import_sys::modules::{re.escape(mod_name)}\b",
+            text,
+        )
+        is not None
         and "exports(" in text
     )
 
 
 modules = collect_modules()
+exported_modules: list[tuple[str, Path]] = []
 
-assets: list[tuple[str, Path]] = [
-    (f"{name}_hpp", path) for name, path in modules
-]
+print("[gen_embedded] collected modules:")
+for name, path in modules:
+    ok = has_exports_fn(name, path)
+    status = "exports() OK" if ok else "exports() NOT FOUND (skipped from dispatch)"
+    print(f"  - {name}: {path.as_posix()} [{status}]")
+    if ok:
+        exported_modules.append((name, path))
+
+assets: list[tuple[str, Path]] = [(f"{name}_hpp", path) for name, path in modules]
 assets.extend([
-    ("import_hpp",  root / "import/import.hpp"),
+    ("import_hpp", root / "import/import.hpp"),
     ("runtime_hpp", root / "runtime/ryu_runtime.hpp"),
 ])
 
 include_lines = [
     f'#include "../{path.as_posix()}"\n'
-    for name, path in modules
-    if has_exports_fn(name, path)
+    for name, path in exported_modules
 ]
 
 lines = [
@@ -62,7 +78,7 @@ for sym, path in assets:
     if not path.exists():
         raise FileNotFoundError(f"missing asset: {path}")
     text = path.read_text(encoding="utf-8")
-    text = re.sub(r'^\s*#pragma\s+once\s*\n?', "", text, flags=re.MULTILINE)
+    text = re.sub(r"^\s*#pragma\s+once\s*\n?", "", text, flags=re.MULTILINE)
     if sym in ("import_hpp", "runtime_hpp"):
         # ryu_temp.cpp では各モジュールが既に直前に埋め込まれているため、相対 #include を除去する
         text = re.sub(
@@ -73,20 +89,19 @@ for sym, path in assets:
         )
     raw = text.encode("utf-8") + b"\x00"
     lines.append(f"static const unsigned char {sym}_bytes[] = {{{to_c_bytes(raw)}}};\n")
-    lines.append(f"inline const char* {sym}_src() {{ return reinterpret_cast<const char*>({sym}_bytes); }}\n")
+    lines.append(
+        f"inline const char* {sym}_src() {{ return reinterpret_cast<const char*>({sym}_bytes); }}\n"
+    )
 
 lines.append("} // namespace ryu_embedded\n\n")
 
 # モジュールごとの exports() 呼び出しと is_builtin_module() の分岐を自動生成
-is_builtin_cond = " || ".join(f'name == "{name}"' for name, _ in modules) or "false"
+is_builtin_cond = " || ".join(f'name == "{name}"' for name, _ in exported_modules) or "false"
 
-dispatch_lines = []
-for name, path in modules:
-    if has_exports_fn(name, path):
-        dispatch_lines.append(
-            f'    if (module_name == "{name}") return &ryu::import_sys::modules::{name}::exports<BuiltinFuncSig, TypeKind>();'
-        )
-dispatch_code = "\n".join(dispatch_lines)
+dispatch_code = "\n".join(
+    f'    if (module_name == "{name}") return &ryu::import_sys::modules::{name}::exports<BuiltinFuncSig, TypeKind>();'
+    for name, _ in exported_modules
+)
 
 lines.append(f"""namespace ryu::import_sys {{
 
@@ -112,40 +127,6 @@ inline bool is_builtin_module(const std::string& name) {{
 inline const std::unordered_map<std::string, BuiltinFuncSig>*
 get_module_exports(const std::string& module_name) {{
 {dispatch_code}
-
-    static const std::unordered_map<std::string, BuiltinFuncSig> os_table = {{
-        {{"getcwd",          {{"ryu_rt::ryu_os_getcwd",          {{}},               TypeKind::String}}}},
-        {{"getenv",          {{"ryu_rt::ryu_os_getenv",          {{TypeKind::String}}, TypeKind::String}}}},
-        {{"system",          {{"ryu_rt::ryu_os_system",          {{TypeKind::String}}, TypeKind::Int}}}},
-        {{"path.exists",     {{"ryu_rt::ryu_os_path_exists",     {{TypeKind::String}}, TypeKind::Int}}}},
-        {{"path.isfile",     {{"ryu_rt::ryu_os_path_isfile",     {{TypeKind::String}}, TypeKind::Int}}}},
-        {{"path.isdir",      {{"ryu_rt::ryu_os_path_isdir",      {{TypeKind::String}}, TypeKind::Int}}}},
-        {{"path.splitext",   {{"ryu_rt::ryu_os_path_splitext",   {{TypeKind::String}}, TypeKind::String}}}},
-        {{"path.abspath",    {{"ryu_rt::ryu_os_path_abspath",    {{TypeKind::String}}, TypeKind::String}}}},
-        {{"path.expanduser", {{"ryu_rt::ryu_os_path_expanduser", {{TypeKind::String}}, TypeKind::String}}}},
-    }};
-    static const std::unordered_map<std::string, BuiltinFuncSig> json_table = {{
-        {{"load",      {{"ryu_rt::ryu_json_load",      {{TypeKind::Unknown}}, TypeKind::Unknown}}}},
-        {{"dump",      {{"ryu_rt::ryu_json_dump",      {{TypeKind::Unknown, TypeKind::Unknown}}, TypeKind::Void}}}},
-        {{"load_file", {{"ryu_rt::ryu_json_load_file", {{TypeKind::String}},  TypeKind::Int}}}},
-        {{"get_int",   {{"ryu_rt::ryu_json_get_int",   {{TypeKind::Int, TypeKind::String}}, TypeKind::Int}}}},
-        {{"get_str",   {{"ryu_rt::ryu_json_get_str",   {{TypeKind::Int, TypeKind::String}}, TypeKind::String}}}},
-        {{"print_str", {{"ryu_rt::ryu_json_print_str", {{TypeKind::String}},  TypeKind::Void}}}},
-    }};
-    static const std::unordered_map<std::string, BuiltinFuncSig> datetime_table = {{
-        {{"now",  {{"ryu_rt::ryu_datetime_now",  {{}}, TypeKind::String}}}},
-        {{"date", {{"ryu_rt::ryu_datetime_date", {{}}, TypeKind::String}}}},
-        {{"time", {{"ryu_rt::ryu_datetime_time", {{}}, TypeKind::String}}}},
-        {{"strfttime", {{"ryu_rt::ryu_datetime_strftime", {{TypeKind::String}}, TypeKind::String}}}},
-    }};
-    static const std::unordered_map<std::string, BuiltinFuncSig> time_table = {{
-        {{"sleep", {{"ryu_rt::ryu_time_sleep", {{TypeKind::Int}}, TypeKind::Void}}}},
-    }};
-
-    if (module_name == "os")       return &os_table;
-    if (module_name == "json")     return &json_table;
-    if (module_name == "datetime") return &datetime_table;
-    if (module_name == "time")     return &time_table;
     return nullptr;
 }}
 
@@ -163,3 +144,4 @@ inline std::string resolve_module_symbol(const std::string& module_name,
 
 out.parent.mkdir(parents=True, exist_ok=True)
 out.write_text("".join(lines), encoding="utf-8")
+print(f"[gen_embedded] generated: {out.as_posix()} ({len(exported_modules)} exported modules)")
