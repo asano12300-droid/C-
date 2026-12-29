@@ -33,6 +33,9 @@ ryu-lang/
 │   └── type_checker.hpp
 ├── runtime/
 │   └── ryu_runtime.hpp
+├── images/
+│   ├── logo.png
+│   └── banner.png
 ├── import/
 │   ├── import.hpp
 │   └── modules/
@@ -49,6 +52,7 @@ ryu-lang/
 └── scripts/
     ├── make_installer.sh
     ├── gen_embedded.py
+    ├── resize_logo.py
     └── show_module.py
 ```
 
