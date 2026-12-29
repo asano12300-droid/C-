@@ -15,8 +15,12 @@ C++20 へトランスパイルして実行・ビルドする独自プログラ�
 
 ```text
 ryu-lang/
+├── .gitignore
 ├── Makefile
-├── make_installer.sh
+├── README.md
+├── .github/
+│   └── workflows/
+│       └── build.yml
 ├── bin/
 │   └── ryuc.cpp
 ├── src/
@@ -33,8 +37,18 @@ ryu-lang/
 │   ├── import.hpp
 │   └── modules/
 │       ├── datetime/datetime.hpp
-│       ├── json/json.hpp
+│       ├── json/json.hpp 
 │       ├── os/os.hpp
-│       └── time/time.hpp
-└── tools/
-    └── gen_embedded.py
+│       ├── pathlib/pathlib.hpp
+│       ├── random/random.hpp
+│       ├── re/re.hpp 
+│       ├── sys/sys.hpp
+│       ├── time/time.hpp
+│       ├── typing/typing.hpp
+│       └── zoneinfo/zoneinfo.hpp
+└── scripts/
+    ├── make_installer.sh
+    ├── gen_embedded.py
+    └── show_module.py
+```
+
