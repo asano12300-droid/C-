@@ -25,11 +25,11 @@ if ! command -v binarycreator >/dev/null 2>&1; then
     exit 1
 fi
 
-echo "[1/4] ryuc v${VERSION} をビルド中..."
+echo "[1/11] ryuc v${VERSION} をビルド中..."
 make clean
 make VERSION="${VERSION}"
 
-echo "[2/4] Qt IFW パッケージ構成を生成中..."
+echo "[ 2/7] Qt IFW パッケージ構成を生成中..."
 rm -rf installer/config installer/packages
 mkdir -p \
     installer/config \
@@ -44,8 +44,20 @@ mkdir -p \
     installer/packages/com.ryulang.editors.nano/data \
     dist
 
-# --- 全体設定 (config.xml & controlscript.js) ---
-cat <<EOF > installer/config/config.xml
+# --- 画像設定 ---
+echo "[ 3/11] ロゴ・バーナーの画像をコピー中..."
+if [ -f "images/logo.png" ]; then
+    cp images/logo.png installer/config/logo.png
+fi
+
+if [ - f "images/banner.png" ]; then
+    cp images/banner.png installer/config/banner.png
+fi
+
+
+echo "[ 4/11] QtInstallerFrameworkの設定ファイル生成中..."
+# --- 全体設定 (config.xml & controlscript.js) の生成
+    cat <<EOF > installer/config/config.xml
 <?xml version="1.0" encoding="UTF-8"?>
 <Installer>
     <Name>Ryu Programming Language</Name>
@@ -54,10 +66,84 @@ cat <<EOF > installer/config/config.xml
     <Publisher>Ryu Project</Publisher>
     <StartMenuDir>Ryu</StartMenuDir>
     <TargetDir>@HomeDir@/.local/opt/ryu-lang</TargetDir>
+
+    <!-- インストーラの画面の設定 -->
     <WizardStyle>Modern</WizardStyle>
+    <WizardDefaultWidth>760</WizardDefaultWidth>
+    <WizardDefaultHeight>520</WizardDefaultHeight>
+
+    <!-- 画像とスタイルの指定 -->
+    <Logo>logo.png</Logo>
+    <Banner>banner.png</Banner>
+    <StyleSheet>style.qss</StyleSheet>
+
     <AllowSpaceInPath>true</AllowSpaceInPath>
     <ControlScript>controlscript.js</ControlScript>
 </Installer>
+EOF
+    cat <<EOF > installer/config/style.qss
+/* 全体の背景とフォント */
+QWidget {
+    background-color: #f8fafc;
+    color: #0f172a;
+    font-family: "Noto Sans CJK JP", "Inter", "Segoe UI", sans-serif;
+    font-size: 13px;
+}
+
+/* ボタンを角丸・フラットに */
+QPushButton {
+    background-color: #e2e8f0;
+    color: #0f172a;
+    border: none;
+    border-radius: 6px;
+    padding: 7px 18px;
+    font-weight: 500;
+}
+
+QPushButton:hover {
+    background-color: #cbd5e1;
+}
+
+QPushButton:default {
+    background-color: #2563eb;
+    color: #ffffff;
+}
+
+QPushButton:default:hover {
+    background-color: #1d4ed8;
+}
+
+QPushButton:disabled {
+    background-color: #e2e8f0;
+    color: #94a3b8;
+}
+
+/* テキストエリア・ライセンス表示枠 */
+QTextBrowser, QTextEdit, QPlainTextEdit, QTreeView {
+    background-color: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 6px;
+}
+
+/* プログレスバー */
+QProgressBar {
+    background-color: #e2e8f0;
+    border: none;
+    border-radius: 5px;
+    height: 10px;
+    text-align: center;
+}
+
+QProgressBar::chunk {
+    background-color: #2563eb;
+    border-radius: 5px;
+}
+
+/* ラジオボタン・チェックボックスの余白調整 */
+QRadioButton, QCheckBox {
+    spacing: 8px;
+}
 EOF
 
 cat <<'EOF' > installer/config/controlscript.js
@@ -76,6 +162,7 @@ Controller.prototype.TargetDirectoryPageCallback = function() {
 }
 EOF
 
+echo "[ 5/11]　コンパイラの配置中..."
 # --- ① コンパイラ本体（必須・ryuc のみを ~/.local/bin に配置） ---
 cat <<EOF > installer/packages/com.ryulang.compiler/meta/package.xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -94,9 +181,9 @@ cat <<EOF > installer/packages/com.ryulang.compiler/meta/package.xml
 EOF
 
 if [ -f "LICENSE" ]; then
-    cp LICENSE installer/packages/com.ryulang.compier/meta/license.txt
+    cp LICENSE installer/packages/com.ryulang.compiler/meta/license.txt
 else
-    cat << 'EOF' > installer/packages/com.ryulang.compier/meta/license.txt
+    cat << 'EOF' > installer/packages/com.ryulang.compiler/meta/license.txt
 Ryu Programming Language License Agreement
 
 Copyright (c) 2026 <asano12300-droid>
@@ -155,6 +242,7 @@ EOF
 cp build/ryuc installer/packages/com.ryulang.compiler/data/
 
 # --- ② 親グループ: エディタ拡張 ---
+echo "[ 6/11] エディターの親グループを作成中..."
 cat <<EOF > installer/packages/com.ryulang.editors/meta/package.xml
 <?xml version="1.0" encoding="UTF-8"?>
 <Package>
@@ -166,7 +254,9 @@ cat <<EOF > installer/packages/com.ryulang.editors/meta/package.xml
 </Package>
 EOF
 
+
 # --- ③ VS Code 拡張機能（子・選択制） ---
+echo "[ 7/11] VS Codeの拡張機能を生成中..."
 if [ -d "editors/vscode" ]; then
     mkdir -p \
         installer/packages/com.ryulang.editors.vscode/meta \
@@ -206,6 +296,7 @@ if [ -d "editors/vscode" ]; then
 fi
 
 # --- ④ Vim / Neovim ハイライト（子・選択制） ---
+echo "[ 8/11] Vim のハイライトファイルを生成中..."
 cat <<EOF > installer/packages/com.ryulang.editors.vim/meta/package.xml
 <?xml version="1.0" encoding="UTF-8"?>
 <Package>
@@ -243,6 +334,7 @@ if [ -d "editors/vim" ]; then
 fi
 
 # --- ⑤ GNU nano ハイライト（子・選択制・~/.nano/ に配置） ---
+echo "[ 9/11] nanoのハイライトを生成中..."
 cat <<EOF > installer/packages/com.ryulang.editors.nano/meta/package.xml
 <?xml version="1.0" encoding="UTF-8"?>
 <Package>
@@ -331,8 +423,8 @@ color cyan "//.*$"
 EOF
 fi
 
-echo "[3/4] binarycreator で .run インストーラーを生成中..."
+echo "[10/11] binarycreator で .run インストーラーを生成中..."
 binarycreator --offline-only -c installer/config/config.xml -p installer/packages "${OUT_RUN}"
 
-echo "[4/4] 完了しました！"
+echo "[11/11] 完了しました！"
 echo "作成されたインストーラー: ${OUT_RUN}"
