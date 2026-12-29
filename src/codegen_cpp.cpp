@@ -39,6 +39,7 @@ std::string CppCodeGen::generate(const Program& main_prog,
     }
 
     out_ << "#include <iostream>\n"
+         << "#include <stdexcept>\n"
          << "#include <string>\n\n"
          << ryu_embedded::os_hpp_src() << "\n"
          << ryu_embedded::json_hpp_src() << "\n"
@@ -50,6 +51,7 @@ std::string CppCodeGen::generate(const Program& main_prog,
          << ryu_embedded::typing_hpp_src() << "\n"
          << ryu_embedded::zoneinfo_hpp_src() << "\n"
          << ryu_embedded::re_hpp_src() << "\n"
+         << ryu_embedded::http_hpp_src() << "\n"
          << ryu_embedded::import_hpp_src() << "\n"
          << ryu_embedded::runtime_hpp_src() << "\n";
 
@@ -85,7 +87,15 @@ std::string CppCodeGen::generate(const Program& main_prog,
 
     current_module_ = "__main__";
     for (const auto& cls : main_prog.classes) {
-        out_ << "struct " << cls.name << " {\n";
+        out_ << "struct " << cls.name;
+        if (!cls.base_name.empty()) {
+            if (cls.base_name == "BaseHTTPRequestHandler") {
+                out_ << ": public ryu_rt::BaseHTTPRequestHandler";
+            } else {
+                out_ << " : public " << cls.base_name;
+            }
+        }
+        out_ << " {\n";
         for (const auto& m : cls.methods) {
             declared_scopes().clear();
             declared_scopes().push_back({});
@@ -229,7 +239,7 @@ void CppCodeGen::visit(const BinaryExpr& node) {
 }
 
 void CppCodeGen::visit(const CallExpr& node) {
-    // 1) datetime.now().strftime(fmt) -> ryu_rt::ryu_datetime_strftime(dateime.now(), fmt)
+    // 1) datetime.now().strftime(fmt) -> ryu_rt::ryu_datetime_strftime(datetime.now(), fmt)
     if (node.receiver) {
         if (node.callee == "strftime") {
             out_ << "ryu_rt::ryu_datetime_strftime(";
@@ -251,7 +261,7 @@ void CppCodeGen::visit(const CallExpr& node) {
         return;
     }
 
-    // 2) now = dateime.now(); now.strftime(fmt) -> ryu_rt::ryu_datetime_strftime(now, fmt)
+    // 2) now = datetime.now(); now.strftime(fmt) -> ryu_rt::ryu_datetime_strftime(now, fmt)
     if (!node.module_name.empty() && node.callee == "strftime" &&
         !ryu::import_sys::is_builtin_module(node.module_name) &&
         is_declared(node.module_name)) {
@@ -376,6 +386,44 @@ void CppCodeGen::visit(const WithStmt& node) {
         }
     }
     out_ << node.var_name << ".close();\n";
+}
+
+void CppCodeGen::visit(const TryStmt& node) {
+    // finally がある場合はラムダでまとめておき、成功・失敗の両方で実行する
+    if (node.finally_body) {
+        out_ << "{\n";
+        out_ << "auto __ryu_finally = [&]() {\n";
+        node.finally_body->accept(*this);
+        out_ << "};\n";
+    }
+
+    out_ << "try {\n";
+    if (node.try_body) node.try_body->accept(*this);
+    out_ << "} ";
+
+    if (node.exc_type == "ValueError") {
+        out_ << "catch (const std::invalid_argument& __ryu_e) {\n";
+    } else {
+        out_ << "catch (const std::exception& __ryu_e) {\n";
+    }
+
+    declared_scopes().push_back({});
+    if (!node.exc_var.empty()) {
+        mark_declared(node.exc_var);
+        out_ << "std::string " << node.exc_var << " = __ryu_e.what();\n";
+    }
+    if (node.except_body) {
+        for (const auto& s : node.except_body->statements) {
+            if (s) s->accept(*this);
+        }
+    }
+    declared_scopes().pop_back();
+    out_ << "}\n";
+
+    if (node.finally_body) {
+        out_ << "__ryu_finally();\n";
+        out_ << "}\n";
+    }
 }
 
 void CppCodeGen::visit(const ImportStmt&) {}

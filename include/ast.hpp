@@ -75,6 +75,7 @@ struct ExprStmt;
 struct ImportStmt;
 struct FromImportStmt;
 struct WithStmt;
+struct TryStmt;
 
 class ExprVisitor {
 public:
@@ -102,6 +103,7 @@ public:
     virtual void visit(const ImportStmt&) = 0;
     virtual void visit(const FromImportStmt&) = 0;
     virtual void visit(const WithStmt&) = 0;
+    virtual void visit(const TryStmt&) = 0;
 };
 
 struct Expr {
@@ -255,6 +257,27 @@ struct WithStmt final : Stmt {
     void accept(StmtVisitor& v) const override { v.visit(*this); }
 };
 
+struct TryStmt final : Stmt {
+    std::unique_ptr<BlockStmt> try_body;
+    std::string exc_type; // "ValueError", "Exception", "" (省略時)
+    std::string exc_var; // 例: "e" (省略時は "")
+    std::unique_ptr<BlockStmt> except_body;
+    std::unique_ptr<BlockStmt> finally_body; // nullptr 可
+
+    TryStmt(std::unique_ptr<BlockStmt> tb,
+            std::string et,
+            std::string ev,
+            std::unique_ptr<BlockStmt> eb,
+            std::unique_ptr<BlockStmt> fb = nullptr)
+        : try_body(std::move(tb)),
+          exc_type(std::move(et)),
+          exc_var(std::move(ev)),
+          except_body(std::move(eb)),
+          finally_body(std::move(fb)) {}
+
+    void accept(StmtVisitor& v) const override {v.visit(*this);}
+};
+
 struct FunctionDecl {
     std::string name;
     std::vector<std::string> params;
@@ -263,6 +286,7 @@ struct FunctionDecl {
 
 struct ClassDecl {
     std::string name;
+    std::string base_name;
     std::vector<FunctionDecl> methods;
 };
 

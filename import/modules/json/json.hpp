@@ -17,6 +17,48 @@ namespace ryu {
 
 namespace fs = std::filesystem;
 
+class JSONDecodeError : public std::runtime_error {
+public:
+    std::string msg;
+    std::string doc;
+    size_t pos;
+    size_t lineno;
+    size_t colno;
+
+    JSONDecodeError(std::string message, std::string document, size_t position)
+        : std::runtime_error(format_message(message, document, position)),
+          msg(std::move(message)),
+          doc(std::move(document)),
+          pos(position),
+          lineno(1),
+          colno(1) {
+        compute_line_col(doc, pos, lineno, colno);
+    }
+
+private:
+    static void compute_line_col(const std::string& doc, size_t pos, size_t& out_line, size_t& out_col) {
+        size_t line = 1;
+        size_t last_newline = 0;
+        size_t limit = (pos <= doc.size()) ? pos : doc.size();
+        for (size_t i = 0; i < limit; ++i) {
+            if (doc[i] == '\n') {
+                ++line;
+                last_newline = i + 1;
+            }
+        }
+        out_line = line;
+        out_col = (limit - last_newline) + 1;
+    }
+
+    static std::string format_message(const std::string& msg, const std::string& doc, size_t pos) {
+        size_t line = 1, col = 1;
+        compute_line_col(doc, pos, line, col);
+        return msg + ": line " + std::to_string(line) +
+               " column " + std::to_string(col) +
+               " (char " + std::to_string(pos) + ")";
+    }
+};
+
 struct JsonValue {
     using Null = std::nullptr_t;
     using Bool = bool;
@@ -55,9 +97,7 @@ public:
         JsonValue val = parse_value();
         skip_ws();
         if (pos_ != src_.size()) {
-            throw std::runtime_error(
-                "json error: trailing characters at pos " + std::to_string(pos_)
-            );
+            throw_error("Extra data");
         }
         return val;
     }
@@ -65,6 +105,14 @@ public:
 private:
     std::string src_;
     size_t pos_ = 0;
+
+    [[noreturn]] void throw_error(const std::string& msg) const {
+        throw JSONDecodeError(msg, src_, pos_);
+    }
+
+    [[noreturn]] void throw_error(const std::string& msg, size_t at_pos) const {
+        throw JSONDecodeError(msg, src_, at_pos);
+    }
 
     void skip_utf8_bom() {
         if (src_.size() >= 3 &&
@@ -87,7 +135,7 @@ private:
     }
 
     char peek() const {
-        if (pos_ >= src_.size()) throw std::runtime_error("json error: unexpected EOF");
+        if (pos_ >= src_.size()) throw_error("Expecting value");
         return src_[pos_];
     }
 
@@ -103,19 +151,14 @@ private:
         if (c == '-' || std::isdigit(static_cast<unsigned char>(c))) {
             return JsonValue{parse_number()};
         }
-        throw std::runtime_error(
-            "json error: unexpected char '" + std::string(1, c) +
-            "' (code " + std::to_string(static_cast<unsigned char>(c)) +
-            ") at pos " + std::to_string(pos_)
-        );
+        throw_error("Expecting value (unexpected char '" + std::string(1, c) + "')");
     }
 
     void expect(const char* lit) {
+        size_t start = pos_;
         for (const char* p = lit; *p; ++p) {
             if (pos_ >= src_.size() || src_[pos_] != *p) {
-                throw std::runtime_error(
-                    std::string("json error: expected ") + lit + " at pos " + std::to_string(pos_)
-                );
+                throw_error(std::string("Expecting '") + lit + "'", start);
             }
             ++pos_;
         }
@@ -141,7 +184,7 @@ private:
 
     uint32_t parse_hex4() {
         if (pos_ + 4 > src_.size()) {
-            throw std::runtime_error("json error: incomplete \\u escape");
+            throw_error("Invalid \\uXXXX escape");
         }
         uint32_t val = 0;
         for (int i = 0; i < 4; ++i) {
@@ -150,23 +193,24 @@ private:
             if (c >= '0' && c <= '9') val |= static_cast<uint32_t>(c - '0');
             else if (c >= 'a' && c <= 'f') val |= static_cast<uint32_t>(c - 'a' + 10);
             else if (c >= 'A' && c <= 'F') val |= static_cast<uint32_t>(c - 'A' + 10);
-            else throw std::runtime_error("json error: invalid hex digit in \\u escape");
+            else throw_error("Invalid \\uXXXX escape", pos_ - 1);
         }
         return val;
     }
 
     std::string parse_string() {
+        size_t start = pos_;
         expect("\"");
         std::string out;
         while (pos_ < src_.size()) {
             unsigned char uc = static_cast<unsigned char>(src_[pos_++]);
             if (uc == '"') return out;
             if (uc < 0x20) {
-                throw std::runtime_error("json error: unescaped control char in string");
+                throw_error("Invalid control character in string", pos_ - 1);
             }
             if (uc == '\\') {
                 if (pos_ >= src_.size()) {
-                    throw std::runtime_error("json error: bad escape");
+                    throw_error("Unterminated escape sequence", pos_ - 1);
                 }
                 char e = src_[pos_++];
                 switch (e) {
@@ -187,32 +231,30 @@ private:
                                 if (low >= 0xDC00 && low <= 0xDFFF) {
                                     cp = 0x10000 + (((cp - 0xD800) << 10) | (low - 0xDC00));
                                 } else {
-                                    throw std::runtime_error("json error: invalid UTF-16 surrogate pair");
+                                    throw_error("Invalid UTF-16 surrogate pair");
                                 }
                             } else {
-                                throw std::runtime_error("json error: missing low surrogate");
+                                throw_error("Missing low surrogate");
                             }
                         }
                         append_utf8(out, cp);
                         break;
                     }
                     default:
-                        throw std::runtime_error(
-                            std::string("json error: unsupported escape '\\") + e + "'"
-                        );
+                        throw_error(std::string("Invalid \\escape: '\\") + e + "'", pos_ - 1);
                 }
             } else {
                 out.push_back(static_cast<char>(uc));
             }
         }
-        throw std::runtime_error("json error: unterminated string");
+        throw_error("Unterminated string starting at", start);
     }
 
     double parse_number() {
         size_t start = pos_;
         if (src_[pos_] == '-') ++pos_;
         if (pos_ >= src_.size() || !std::isdigit(static_cast<unsigned char>(src_[pos_]))) {
-            throw std::runtime_error("json error: invalid number");
+            throw_error("Invalid number", start);
         }
         if (src_[pos_] == '0') {
             ++pos_;
@@ -224,7 +266,7 @@ private:
         if (pos_ < src_.size() && src_[pos_] == '.') {
             ++pos_;
             if (pos_ >= src_.size() || !std::isdigit(static_cast<unsigned char>(src_[pos_]))) {
-                throw std::runtime_error("json error: invalid fraction in number");
+                throw_error("Invalid fraction in number", start);
             }
             while (pos_ < src_.size() && std::isdigit(static_cast<unsigned char>(src_[pos_]))) {
                 ++pos_;
@@ -234,7 +276,7 @@ private:
             ++pos_;
             if (pos_ < src_.size() && (src_[pos_] == '+' || src_[pos_] == '-')) ++pos_;
             if (pos_ >= src_.size() || !std::isdigit(static_cast<unsigned char>(src_[pos_]))) {
-                throw std::runtime_error("json error: invalid exponent in number");
+                throw_error("Invalid exponent in number", start);
             }
             while (pos_ < src_.size() && std::isdigit(static_cast<unsigned char>(src_[pos_]))) {
                 ++pos_;
@@ -245,7 +287,7 @@ private:
         char* end_ptr = nullptr;
         double value = std::strtod(token.c_str(), &end_ptr);
         if (end_ptr == token.c_str() || *end_ptr != '\0') {
-            throw std::runtime_error("json error: failed to parse number: " + token);
+            throw_error("Failed to parse number: " + token, start);
         }
         return value;
     }
@@ -267,10 +309,7 @@ private:
                 break;
             }
             if (c != ',') {
-                throw std::runtime_error(
-                    "json error: expected ',' or ']' at pos " + std::to_string(pos_) +
-                    " (got char code " + std::to_string(static_cast<unsigned char>(c)) + ")"
-                );
+                throw_error("Expecting ',' delimiter");
             }
             ++pos_;
         }
@@ -299,10 +338,7 @@ private:
                 break;
             }
             if (c != ',') {
-                throw std::runtime_error(
-                    "json error: expected ',' or '}' at pos " + std::to_string(pos_) +
-                    " (got char code " + std::to_string(static_cast<unsigned char>(c)) + ")"
-                );
+                throw_error("Expecting ',' delimiter");
             }
             ++pos_;
         }
@@ -328,12 +364,13 @@ namespace import_sys::modules::json {
 template <typename Sig, typename Kind>
 inline const std::unordered_map<std::string, Sig>& exports() {
     static const std::unordered_map<std::string, Sig> table = {
-        {"load",      {"ryu_rt::ryu_json_load",      {Kind::Unknown}, Kind::Unknown}},
-        {"dump",      {"ryu_rt::ryu_json_dump",      {Kind::Unknown, Kind::Unknown}, Kind::Void}},
-        {"load_file", {"ryu_rt::ryu_json_load_file", {Kind::String}, Kind::Int}},
-        {"get_int",   {"ryu_rt::ryu_json_get_int",   {Kind::Int, Kind::String}, Kind::Int}},
-        {"get_str",   {"ryu_rt::ryu_json_get_str",   {Kind::Int, Kind::String}, Kind::String}},
-        {"print_str", {"ryu_rt::ryu_json_print_str", {Kind::String}, Kind::Void}},
+        {"load",            {"ryu_rt::ryu_json_load",            {Kind::Unknown}, Kind::Unknown}},
+        {"dump",            {"ryu_rt::ryu_json_dump",            {Kind::Unknown, Kind::Unknown}, Kind::Void}},
+        {"load_file",       {"ryu_rt::ryu_json_load_file",       {Kind::String}, Kind::Int}},
+        {"get_int",         {"ryu_rt::ryu_json_get_int",         {Kind::Int, Kind::String}, Kind::Int}},
+        {"get_str",         {"ryu_rt::ryu_json_get_str",         {Kind::Int, Kind::String}, Kind::String}},
+        {"print_str",       {"ryu_rt::ryu_json_print_str",       {Kind::String}, Kind::Void}},
+        {"JSONDecodeError", {"ryu::JSONDecodeError",             {Kind::String, Kind::String, Kind::Int}, Kind::Unknown}},
     };
     return table;
 }

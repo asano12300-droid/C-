@@ -22,6 +22,9 @@ enum class TokenKind {
     String,
     FString,
 
+    KwTry,
+    KwExcept,
+    KwFinally,
     KwWith,
     KwAs,
     KwFn,
@@ -275,6 +278,9 @@ private:
         if (s == "print")  return TokenKind::KwPrint;
         if (s == "import") return TokenKind::KwImport;
         if (s == "from")   return TokenKind::KwFrom;
+        if (s == "try") return TokenKind::KwTry;
+        if (s == "except") return TokenKind::KwExcept;
+        if (s == "finally") return TokenKind::KwFinally;
         return TokenKind::Ident;
     }
 
@@ -441,6 +447,47 @@ private:
         return std::make_unique<FromImportStmt>(mod.lexeme, std::move(items));
     }
 
+    StmtPtr parse_try_stmt() {
+        consume(TokenKind::KwTry, "expected 'try'");
+        consume(TokenKind::Colon, "expected ':' after 'try'");
+        auto try_body = parse_block();
+
+        skip_newlines();
+        if (!check(TokenKind::KwExcept)) {
+            throw std::runtime_error(
+                "parse error at line " + std::to_string(peek().line) +
+                ": 'try' requires an 'except' block");
+        }
+        consume(TokenKind::KwExcept, "expected 'except'");
+
+        std::string exc_type;
+        std::string exc_var;
+
+        // except ValueError as e: / except ValueError: / except: に対応
+        if (check(TokenKind::Ident)) {
+            exc_type = advance().lexeme;
+            if (match(TokenKind::KwAs)) {
+                exc_var = consume(TokenKind::Ident, "expected variable name after 'as'").lexeme;
+            }
+        }
+        consume(TokenKind::Colon, "expected ':' after 'except'");
+        auto except_body = parse_block();
+
+        std::unique_ptr<BlockStmt> finally_body = nullptr;
+        skip_newlines();
+        if (match(TokenKind::KwFinally)) {
+            consume(TokenKind::Colon, "expected ':' after 'finally'");
+            finally_body = parse_block();
+        }
+
+        return std::make_unique<TryStmt>(
+            std::move(try_body),
+            std::move(exc_type),
+            std::move(exc_var),
+            std::move(except_body),
+            std::move(finally_body)
+        );
+    }
     FunctionDecl parse_function() {
         consume(TokenKind::KwFn, "expected 'fn'");
         const Token& name = consume(TokenKind::Ident, "expected function name");
@@ -545,7 +592,7 @@ private:
         if (match(TokenKind::KwIf)) return parse_if();
         if (match(TokenKind::KwReturn)) return parse_return();
         if (match(TokenKind::KwPrint)) return parse_print();
-
+        if (check(TokenKind::KwTry)) return parse_try_stmt();
         if (check(TokenKind::Ident) && peek_next().kind == TokenKind::Assign) {
             std::string name = advance().lexeme;
             advance();
@@ -978,6 +1025,31 @@ public:
         --depth_;
     }
 
+    void visit(const TryStmt& n) override {
+        indent();
+        os_ << "Try\n";
+        ++depth_;
+        if (n.try_body) n.try_body->accept(*this);
+        --depth_;
+
+        indent();
+        os_ << "Except";
+        if (!n.exc_type.empty()) os_ << " " << n.exc_type;
+        if (!n.exc_var.empty()) os_ << " as " << n.exc_var;
+        os_ << "\n";
+        ++depth_;
+        if (n.except_body) n.except_body->accept(*this);
+        --depth_;
+
+        if (n.finally_body) {
+            indent();
+            os_ << "Finally\n";
+            ++depth_;
+            n.finally_body->accept(*this);
+            --depth_;
+        }
+    }
+    
     void visit(const ImportStmt& n) override {
         indent(); os_ << "Import " << n.module_name << "\n";
     }

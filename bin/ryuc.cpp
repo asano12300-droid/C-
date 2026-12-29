@@ -11,6 +11,7 @@
 #include "ryu_frontend.hpp"
 #include "type_checker.hpp"
 #include "pkg_manager.hpp"
+#include "embedded_assets.hpp"
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -152,7 +153,7 @@ static bool print_module_functions(const std::string& mod) {
                   << "  - exit(code: str or int) -> void\n"
                   << "  - argv() -> list\n";
         return true;
-    }    
+    }
     if (mod == "time") {
         std::cout << "time:\n"
                   << "  - sleep(seconds: int) ->  void\n";
@@ -229,7 +230,6 @@ static bool print_full_module_functions(const std::string& mod) {
                   << "  - exit(code: str or int) -> void\n";
         return true;
     }
-    
     if (mod == "time") {
         std::cout << "time (full):\n"
                   << "  - sleep(seconds: int) -> void\n";
@@ -265,8 +265,151 @@ static void print_full_basic_modules() {
 
 static void print_planned_to_be_modules() {
     std::cout << "Planned to be modules:\n"
-              << "  None\n";
+              << "  http:\n"
+              << "    - cookies\n"
+              << "        - SimpleCookie() -> dict\n"
+              << "    - cookiejar\n";
 }
+
+namespace {
+
+std::string get_mime_type(const fs::path& p) {
+    std::string ext = p.extension().string();
+    if (ext == ".html" || ext == ".htm") return "text/html; charset=utf-8";
+    if (ext == ".css")  return "text/css; charset=utf-8";
+    if (ext == ".js")   return "application/javascript; charset=utf-8";
+    if (ext == ".json") return "application/json; charset=utf-8";
+    if (ext == ".txt")  return "text/plain; charset=utf-8";
+    if (ext == ".png")  return "image/png";
+    if (ext == ".jpg" || ext == ".jpeg") return "image/jpeg";
+    if (ext == ".gif")  return "image/gif";
+    if (ext == ".svg")  return "image/svg+xml";
+    return "application/octet-stream";
+}
+
+class StaticFileHandler final : public ryu_rt::BaseHTTPRequestHandler {
+public:
+    explicit StaticFileHandler(fs::path root_dir) : root_dir_(std::move(root_dir)) {}
+
+    void do_GET() override {
+        // クエリ文字列を除去
+        std::string req_path = path;
+        if (auto q = req_path.find('?'); q != std::string::npos) {
+            req_path = req_path.substr(0, q);
+        }
+        if (req_path.empty() || req_path[0] != '/') {
+            req_path = "/" + req_path;
+        }
+
+        // パストラバーサル防止（正規化後に root_dir_ 配下か確認）
+        fs::path rel = req_path.substr(1);
+        fs::path target = fs::weakly_canonical(root_dir_ / rel);
+        fs::path root_canon = fs::weakly_canonical(root_dir_);
+
+        if (target.string().rfind(root_canon.string(), 0) != 0) {
+            send_response(403);
+            send_header("Content-Type", "text/plain; charset=utf-8");
+            end_headers();
+            wfile_write("403 Forbidden\n");
+            return;
+        }
+
+        if (fs::is_directory(target)) {
+            fs::path index_file = target / "index.html";
+            if (fs::is_regular_file(index_file)) {
+                target = index_file;
+            } else {
+                // ディレクトリ一覧を簡易HTMLで返す
+                std::ostringstream html;
+                html << "<!doctype html><html><head><meta charset=\"utf-8\">"
+                     << "<title>Index of " << req_path << "</title></head><body>"
+                     << "<h1>Index of " << req_path << "</h1><ul>";
+                for (const auto& entry : fs::directory_iterator(target)) {
+                    std::string name = entry.path().filename().string();
+                    if (entry.is_directory()) name += "/";
+                    html << "<li><a href=\"" << name << "\">" << name << "</a></li>";
+                }
+                html << "</ul></body></html>";
+                std::string body = html.str();
+                send_response(200);
+                send_header("Content-Type", "text/html; charset=utf-8");
+                send_header("Content-Length", std::to_string(body.size()));
+                end_headers();
+                wfile_write(body);
+                return;
+            }
+        }
+
+        if (!fs::is_regular_file(target)) {
+            send_response(404);
+            send_header("Content-Type", "text/plain; charset=utf-8");
+            end_headers();
+            wfile_write("404 Not Found\n");
+            return;
+        }
+
+        std::ifstream ifs(target, std::ios::binary);
+        std::ostringstream oss;
+        oss << ifs.rdbuf();
+        std::string body = oss.str();
+
+        send_response(200);
+        send_header("Content-Type", get_mime_type(target));
+        send_header("Content-Length", std::to_string(body.size()));
+        end_headers();
+        wfile_write(body);
+    }
+
+private:
+    fs::path root_dir_;
+};
+
+static int run_http_server_cli(int argc, char** argv) {
+    int port = 8000;
+    std::string bind_addr = "0.0.0.0";
+    fs::path serve_dir = fs::current_path();
+
+    for (int i = 0; i < argc; ++i) {
+        std::string a = argv[i];
+        if ((a == "-d" || a == "--directory") && i + 1 < argc) {
+            serve_dir = argv[++i];
+        } else if ((a == "-b" || a == "--bind") && i + 1 < argc) {
+            bind_addr = argv[++i];
+        } else {
+            try {
+                port = std::stoi(a);
+            } catch (...) {
+                std::cerr << "エラー: 無効なオプションまたはポート番号です: " << a << "\n";
+                return 1;
+            }
+        }
+    }
+
+    if (!fs::is_directory(serve_dir)) {
+        std::cerr << "エラー: ディレクトリが見つかりません: " << serve_dir.string() << "\n";
+        return 1;
+    }
+
+    std::cout << "Serving HTTP on " << bind_addr << " port " << port
+              << " (" << fs::weakly_canonical(serve_dir).string() << ") ...\n";
+
+    try {
+        ryu_rt::ThreadingHTTPServer server(
+            bind_addr,
+            port,
+            [serve_dir]() {
+                return std::make_unique<StaticFileHandler>(serve_dir);
+            }
+        );
+        server.serve_forever();
+    } catch (const std::exception& e) {
+        std::cerr << "エラー: " << e.what() << "\n";
+        return 1;
+    }
+    return 0;
+}
+
+} // namespace
 
 static void print_usage() {
     std::cout << "Usage:\n"
@@ -282,7 +425,8 @@ static void print_usage() {
               << "  ryuc -v, --version\n"
               << "  ryuc -h, --help\n"
               << "  ryuc pkg install <source>\n"
-              << "  ryuc pkg list\n";
+              << "  ryuc pkg list\n"
+              << "  ryuc -m http.server [port] [-b|--bind <addr>] [-d|--directory <dir>]\n";
 }
 
 int main(int argc, char** argv) {
@@ -321,6 +465,18 @@ int main(int argc, char** argv) {
     }
     if (arg1 == "pkg") {
         return ryu::pkg::run_pkg_cli(argc - 2, argv + 2, "");
+    }
+    if (arg1 == "-m") {
+        if (argc < 3) {
+            std::cerr << "エラー: -m の後にモジュール名を指定してください。\n";
+            return 1;
+        }
+        std::string mod = argv[2];
+        if (mod == "http.server") {
+            return run_http_server_cli(argc - 3, argv + 3);
+        }
+        std::cerr << "エラー: モジュール '" << mod << "' は -m 実行に対応していません。\n";
+        return 1;
     }
 
     bool emit_cpp = false;

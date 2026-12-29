@@ -35,6 +35,7 @@ public:
     void visit(const WithStmt& node) override;
     void visit(const ImportStmt& node) override;
     void visit(const FromImportStmt& node) override;
+    void visit(const TryStmt& node) override;
 
 private:
     std::ostringstream out_;

@@ -79,6 +79,25 @@ public:
         }
     }
 
+    void visit(const TryStmt& n) override {
+        if (n.try_body) n.try_body->accept(*this);
+
+        if (n.except_body) {
+            scopes_.push_back({});
+            if (!n.exc_var.empty()) {
+                scopes_.back()[n.exc_var] = TypeKind::String;
+            }
+            for (const auto& s : n.except_body->statements) {
+                if (s) s->accept(*this);
+            }
+            scopes_.pop_back();
+        }
+
+        if (n.finally_body) {
+            n.finally_body->accept(*this);
+        }
+    }
+    
     void visit(const CallExpr& n) override {
         for (const auto& a : n.args) {
             if (a) a->accept(*this);
