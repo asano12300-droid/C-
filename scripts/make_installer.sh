@@ -86,10 +86,43 @@ cat <<EOF > installer/packages/com.ryulang.compiler/meta/package.xml
     <ReleaseDate>${RELEASE_DATE}</ReleaseDate>
     <Default>true</Default>
     <ForcedInstallation>true</ForcedInstallation>
+    <Licenses>
+        <License name="Ryu License Agreement" file="license.txt" />
+    </Licenses>
     <Script>installscript.qs</Script>
 </Package>
 EOF
 
+if [ -f "LICENSE" ]; then
+    cp LICENSE installer/packages/com.ryulang.compier/meta/license.txt
+else
+    cat << 'EOF' > installer/packages/com.ryulang.compier/meta/license.txt
+Ryu Programming Language License Agreement
+
+Copyright (c) 2026 <asano12300-droid>
+
+本ソフトウェアの使用にあたっては以下の条件に同意する必要があります。
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+EOF
+fi
 cat <<'EOF' > installer/packages/com.ryulang.compiler/meta/installscript.qs
 function Component() {}
 
@@ -254,23 +287,47 @@ else
 syntax "ryu" "\.ryu$"
 comment "//"
 
-# キーワード
-color cyan "\<(if|else|return|import|from|as)\>"
-color green "\<(with|def|class)\>"
+# --- キーワード別 ---
+#  1. 条件分岐 &
+#      (if, else)
+#     制限構文  -> birightcyan
+#      (for, while, try, except, finally, as, with)
+#  2. 定義構文 -> red
+#      (def, class)
+#  3. インポート文 -> brightblack
+#      (import, from)
+#  4. 標準関数 -> yellow
+#      (print, int, str, list, input, len, open)
+#  5. 関数定義 -> brightblue
+#      (def A():のA)
+#  6. 数値 -> brightred
+#  7. 文字列 -> brightyellow
+#  8. コメント -> cyan
+# ------------------
+
+# 1
+color brightcyan "\<(if|else|for|while|try|except|finally|as|return|with)\>"
+
+# 2
+color red "\<(def|class)\>"
+
+# 3
+color brightblack "\<(import|from)\>"
+
+# 4
 color yellow "\<(print|int|str|list|input|len|open)\>"
-color magenta "\<(json|os)\>"
 
-# 関数定義 (fn の後ろの名前)
-color brightblue "fn[[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*"
+# 5
+color brightblue "def[[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*"
 
-# 数値
+# 6
 color brightred "\<[0-9]+\>"
 
-# 文字列
+# 7
 color brightyellow "\"(\\.|[^\"])*\""
 
-# コメント
-color brightblack "//.*$"
+# 8
+color cyan "//.*$"
 EOF
 fi
 
